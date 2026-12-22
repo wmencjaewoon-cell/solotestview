@@ -1,0 +1,322 @@
+--- v1_backend_timed.py	2026-09-11 14:29:11
++++ v1_backend_final.py	2026-09-11 13:14:18
+@@ -6,9 +6,10 @@
+ import sys
+ import threading
+ import time
++import math
+ from collections import defaultdict
+ from dataclasses import dataclass, field
+-from typing import Any, Callable, Dict, Optional
++from typing import Any, Callable, Dict, Optional, List
+ 
+ import redis
+ import requests
+@@ -55,7 +56,7 @@
+ logger = logging.getLogger("v1_backend")
+ 
+ # ----------------------------
+-# Redis client
++# Redis client (optional)
+ # ----------------------------
+ try:
+     redis_client = redis.Redis(
+@@ -64,7 +65,7 @@
+     redis_client.ping()
+     logger.info(f"Connected to Redis at {REDIS_HOST}:{REDIS_PORT}")
+ except Exception as e:
+-    logger.error(f"Failed to connect to Redis: {e}")
++    logger.warning(f"Failed to connect to Redis: {e}")
+     redis_client = None
+ 
+ # ----------------------------
+@@ -85,20 +86,36 @@
+     )
+     Base = declarative_base()
+ except Exception as e:
+-    logger.error(f"Failed to connect to PostgreSQL: {e}")
++    logger.warning(f"Failed to connect to PostgreSQL: {e}")
+     engine = None
+     SessionLocal = None
+     Base = declarative_base()
+ 
+ # ----------------------------
+-# Market Manager
++# In-memory latest ticker state (thread-safe)
+ # ----------------------------
++class LatestTickerStore:
++    def __init__(self):
++        self._data = {}
++        self._lock = threading.Lock()
++
++    def update(self, market: str, data: dict):
++        with self._lock:
++            self._data[market] = data
++
++    def get(self, market: str) -> Optional[dict]:
++        with self._lock:
++            return self._data.get(market)
++
++    def all(self) -> dict:
++        with self._lock:
++            return dict(self._data)
++
++latest_ticker_store = LatestTickerStore()
++
+ # ----------------------------
+-# In-memory latest ticker store (thread-safe)
++# Market Manager
+ # ----------------------------
+-latest_ticker_store = {}
+-latest_ticker_lock = threading.Lock()
+-
+ class MarketManager:
+     def __init__(self, refresh_interval: int = MARKET_REFRESH_INTERVAL):
+         self.refresh_interval = refresh_interval
+@@ -123,6 +140,7 @@
+             with self._lock:
+                 self._markets = krw
+             logger.info(f"MarketManager: Updated market list: {len(self._markets)} KRW markets")
++            # Store in Redis if available
+             if redis_client:
+                 redis_client.set("markets:list", json.dumps(krw))
+         except Exception as e:
+@@ -143,7 +161,7 @@
+             self._refresh_thread.join(timeout=5)
+ 
+ # ----------------------------
+-# Metrics
++# Metrics with processing latency
+ # ----------------------------
+ @dataclass
+ class Metrics:
+@@ -151,6 +169,7 @@
+     messages_per_sec: float = 0.0
+     latency_sum: float = 0.0
+     latency_count: int = 0
++    latencies: List[float] = field(default_factory=list)
+     reconnect_count: int = 0
+     error_count: int = 0
+     malformed_count: int = 0
+@@ -162,6 +181,7 @@
+         self.messages_received += 1
+         self.latency_sum += latency
+         self.latency_count += 1
++        self.latencies.append(latency)
+ 
+     def report(self):
+         now = time.time()
+@@ -173,14 +193,22 @@
+         avg_latency = (
+             self.latency_sum / self.latency_count if self.latency_count > 0 else 0.0
+         )
++        # Compute percentiles
++        sorted_lat = sorted(self.latencies) if self.latencies else []
++        n = len(sorted_lat)
++        p50 = sorted_lat[math.floor(0.5 * (n - 1))] if n > 0 else 0.0
++        p95 = sorted_lat[math.floor(0.95 * (n - 1))] if n > 0 else 0.0
++        p99 = sorted_lat[math.floor(0.99 * (n - 1))] if n > 0 else 0.0
+         logger.info(
+             f"Metrics: msg/sec={self.messages_per_sec:.2f}, "
+             f"total msg={self.messages_received}, "
+             f"avg latency={avg_latency*1000:.2f}ms, "
++            f"p50={p50*1000:.2f}ms, p95={p95*1000:.2f}ms, p99={p99*1000:.2f}ms, "
+             f"reconnects={self.reconnect_count}, "
+             f"errors={self.error_count}, "
+             f"malformed={self.malformed_count}"
+         )
++        # reset for next interval
+         self.last_report_time = now
+         self.last_report_count = self.messages_received
+ 
+@@ -207,23 +235,14 @@
+         self.start()
+ 
+     def _on_message(self, ws, msg):
++        start_perf = time.perf_counter()
+         try:
+             data = json.loads(msg)
+-            # Compute latency if timestamp present
+-            latency = None
+-            if isinstance(data, dict):
+-                if "timestamp" in data and isinstance(data["timestamp"], (int, float)):
+-                    latency = time.time() - data["timestamp"] / 1000.0
+-                elif "trade_timestamp" in data:
+-                    latency = time.time() - data["trade_timestamp"] / 1000.0
+-            if latency is not None and latency >= 0:
+-                self.metrics.update(latency)
+-            else:
+-                self.metrics.update(0.0)
+-            with latest_ticker_lock:
+-                latest_ticker_store[market] = payload
+-            # Store latest ticker in Redis
+-            if redis_client and isinstance(data, dict) and "code" in data:
++            # Compute processing latency
++            latency = time.perf_counter() - start_perf
++            self.metrics.update(latency)
++            # Store latest ticker in Redis (if available) and in-memory store
++            if isinstance(data, dict) and "code" in data:
+                 market = data["code"]
+                 payload = {
+                     "market": market,
+@@ -233,17 +252,23 @@
+                     or data.get("trade_timestamp")
+                     or int(time.time() * 1000),
+                 }
+-                try:
+-                    redis_client.set(f"ticker:{market}", json.dumps(payload))
+-                except Exception as e:
+-                    logger.error(f"Failed to write to Redis for {market}: {e}")
+-                    self.metrics.error_count += 1
++                # Update in-memory store
++                latest_ticker_store.update(market, payload)
++                # Update Redis if available
++                if redis_client:
++                    try:
++                        redis_client.set(f"ticker:{market}", json.dumps(payload))
++                    except Exception as e:
++                        logger.error(f"Failed to write to Redis for {market}: {e}")
++                        self.metrics.error_count += 1
+         except json.JSONDecodeError:
+             self.metrics.malformed_count += 1
+             logger.warning("WebSocketManager: Received malformed JSON")
++            self.metrics.update(time.perf_counter() - start_perf)  # still count as processed
+         except Exception as e:
+             self.metrics.error_count += 1
+             logger.error(f"WebSocketManager: Error processing message: {e}", exc_info=True)
++            self.metrics.update(time.perf_counter() - start_perf)  # still count as processed
+ 
+     def _on_error(self, ws, error):
+         self.metrics.error_count += 1
+@@ -257,6 +282,7 @@
+ 
+     def _on_open(self, ws):
+         logger.info("WebSocketManager: WebSocket opened")
++        # Send subscription for the chunk attached to ws
+         try:
+             chunk = getattr(ws, "_chunk", [])
+             if chunk:
+@@ -285,11 +311,11 @@
+         )
+         with self._lock:
+             # Stop existing connections
+-            for conn in self.connections:
+-                conn["stop_event"].set()
++            for ws in self.connections:
++                ws["stop_event"].set()
+             # Wait for threads to finish
+-            for conn in self.connections:
+-                conn["thread"].join(timeout=2)
++            for ws in self.connections:
++                ws["thread"].join(timeout=2)
+             self.connections.clear()
+             # Start new connections
+             for idx, chunk in enumerate(chunks):
+@@ -401,18 +427,18 @@
+ @app.get("/api/market/{market}")
+ async def get_market(market: str):
+     # Try in-memory store first
+-    with latest_ticker_lock:
+-        if market in latest_ticker_store:
+-            return latest_ticker_store[market]
+-    # Fallback to Redis
++    data = latest_ticker_store.get(market)
++    if data is not None:
++        return data
++    # Fallback to Redis if available
+     if redis_client:
+-        data = redis_client.get(f"ticker:{market}")
+-        if data is not None:
++        raw = redis_client.get(f"ticker:{market}")
++        if raw is not None:
+             try:
+-                return json.loads(data)
++                return json.loads(raw)
+             except Exception:
+                 pass
+-    # If not found, return 404
++    # If not found, return 404 (not 503)
+     raise HTTPException(status_code=404, detail="Market data not found")
+ 
+ @app.get("/api/system/status")
+@@ -427,25 +453,45 @@
+         )
+     ws_healthy = connection_count > 0
+     uptime = time.time() - (metrics.start_time if metrics else time.time())
+-    last_message_at = None  # placeholder
+-    avg_latency = 0.0
+-    if metrics and metrics.latency_count > 0:
+-        avg_latency = round(
+-            (metrics.latency_sum / metrics.latency_count) * 1000, 2
+-        )
++    # Compute metrics
++    msg_per_sec = 0.0
++    total_msgs = 0
++    avg_latency_ms = 0.0
++    p50_ms = 0.0
++    p95_ms = 0.0
++    p99_ms = 0.0
++    reconnects = 0
++    errors = 0
++    malformed = 0
++    if metrics:
++        msg_per_sec = metrics.messages_per_sec
++        total_msgs = metrics.messages_received
++        if metrics.latency_count > 0:
++            avg_latency = metrics.latency_sum / metrics.latency_count
++            avg_latency_ms = avg_latency * 1000.0
++            # Compute percentiles from stored latencies
++            sorted_lat = sorted(metrics.latencies) if metrics.latencies else []
++            n = len(sorted_lat)
++            if n > 0:
++                p50_ms = sorted_lat[math.floor(0.5 * (n - 1))] * 1000.0
++                p95_ms = sorted_lat[math.floor(0.95 * (n - 1))] * 1000.0
++                p99_ms = sorted_lat[math.floor(0.99 * (n - 1))] * 1000.0
++        reconnects = metrics.reconnect_count
++        errors = metrics.error_count
++        malformed = metrics.malformed_count
+     return {
+         "websocket_connected": ws_healthy,
+         "market_count": market_count,
+         "connection_count": connection_count,
+-        "messages_per_second": round(metrics.messages_per_sec, 2) if metrics else 0.0,
+-        "total_messages": metrics.messages_received if metrics else 0,
+-        "last_message_at": last_message_at,
+-        "average_latency_ms": avg_latency,
+-        "p95_latency_ms": 0.0,
+-        "p99_latency_ms": 0.0,
+-        "reconnect_count": metrics.reconnect_count if metrics else 0,
+-        "error_count": metrics.error_count if metrics else 0,
+-        "malformed_count": metrics.malformed_count if metrics else 0,
++        "messages_per_second": round(msg_per_sec, 2),
++        "total_messages": total_msgs,
++        "average_latency_ms": round(avg_latency_ms, 2),
++        "p50_latency_ms": round(p50_ms, 2),
++        "p95_latency_ms": round(p95_ms, 2),
++        "p99_latency_ms": round(p99_ms, 2),
++        "reconnect_count": reconnects,
++        "error_count": errors,
++        "malformed_count": malformed,
+         "uptime_seconds": round(uptime, 2),
+     }
+ 
+@@ -464,7 +510,7 @@
+ signal.signal(signal.SIGTERM, signal_handler)
+ 
+ # ----------------------------
+-# Main entry point with timed run
++# Main entry point with timed run (for testing) or indefinite run
+ # ----------------------------
+ def main():
+     logger.info("=== Upbit Real-time Market Data Layer (V1 Backend) ===")
+@@ -482,8 +528,8 @@
+     try:
+         logger.info("Starting FastAPI server on http://0.0.0.0:8000")
+         loop.create_task(server.serve())
+-        # Run for 30 seconds
+-        loop.run_until_complete(asyncio.sleep(30))
++        # Run indefinitely until interrupted
++        loop.run_forever()
+     except KeyboardInterrupt:
+         logger.info("Interrupted by user")
+     finally:

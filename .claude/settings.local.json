@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -m py_compile v1_backend_final.py)",
+      "Bash(python test_scanner_static.py)",
+      "Bash(python test_scanner_score.py)",
+      "Bash(python test_missing_data_handling.py)",
+      "Bash(python final_verification.py)",
+      "Bash(python percentile_test.py)",
+      "Bash(python original_behavior_test.py)"
+    ]
+  }
+}

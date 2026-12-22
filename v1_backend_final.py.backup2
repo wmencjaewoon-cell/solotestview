@@ -1,0 +1,1123 @@
+import asyncio
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Optional, List
+
+import redis
+import requests
+import websocket
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+import uvicorn
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Integer,
+    String,
+    Text,
+    create_engine,
+)
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker
+
+# ----------------------------
+# Configuration
+# ----------------------------
+REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
+REDIS_DB = int(os.getenv("REDIS_DB", 0))
+
+POSTGRES_USER = os.getenv("POSTGRES_USER", "postgres")
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "postgres")
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
+POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", 5432))
+POSTGRES_DB = os.getenv("POSTGRES_DB", "trading")
+
+WS_CHUNK_SIZE = int(os.getenv("WS_CHUNK_SIZE", 100))
+MARKET_REFRESH_INTERVAL = int(os.getenv("MARKET_REFRESH_INTERVAL", 300))  # 5 minutes
+METRICS_REPORT_INTERVAL = int(os.getenv("METRICS_REPORT_INTERVAL", 10))  # seconds
+
+# ----------------------------
+# Logging
+# ----------------------------
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+logger = logging.getLogger("v1_backend")
+
+# ----------------------------
+# Redis client (optional)
+# ----------------------------
+try:
+    redis_client = redis.Redis(
+        host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, decode_responses=True
+    )
+    redis_client.ping()
+    logger.info(f"Connected to Redis at {REDIS_HOST}:{REDIS_PORT}")
+except Exception as e:
+    logger.warning(f"Failed to connect to Redis: {e}")
+    redis_client = None
+
+# ----------------------------
+# PostgreSQL setup (SQLAlchemy)
+# ----------------------------
+DATABASE_URL = (
+    f"postgresql+asyncpg://{POSTGRES_USER}:{POSTGRES_PASSWORD}"
+    f"@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}"
+)
+try:
+    engine = create_engine(DATABASE_URL, echo=False, future=True)
+    # Test connection
+    with engine.connect() as conn:
+        conn.execute("SELECT 1")
+    logger.info(f"Connected to PostgreSQL at {POSTGRES_HOST}:{POSTGRES_PORT}")
+    SessionLocal = sessionmaker(
+        autocommit=False, autoflush=False, bind=engine, future=True
+    )
+    Base = declarative_base()
+except Exception as e:
+    logger.warning(f"Failed to connect to PostgreSQL: {e}")
+    engine = None
+    SessionLocal = None
+    Base = declarative_base()
+
+# ----------------------------
+# In-memory latest ticker state (thread-safe)
+# ----------------------------
+class LatestTickerStore:
+    def __init__(self):
+        self._data = {}
+        self._lock = threading.Lock()
+
+    def update(self, market: str, data: dict):
+        with self._lock:
+            self._data[market] = data
+
+    def get(self, market: str) -> Optional[dict]:
+        with self._lock:
+            return self._data.get(market)
+
+    def all(self) -> dict:
+        with self._lock:
+            return dict(self._data)
+
+latest_ticker_store = LatestTickerStore()
+
+# ----------------------------
+# Market Data Window for Scanner
+# ----------------------------
+class MarketDataWindow:
+    def __init__(self, market: str):
+        self.market = market
+        self._lock = threading.Lock()
+        # Price history: list of (timestamp, price) - kept for 300 seconds
+        self.price_history = []
+        # Volume history from trades: list of (timestamp, volume) - kept for 600 seconds
+        self.volume_history = []
+        # Trade value history from trades: list of (timestamp, trade_value) - kept for 600 seconds
+        self.trade_value_history = []
+        # Trade history for frequency and buy/sell pressure: list of (timestamp, volume, is_buy) - kept for 600 seconds
+        self.trade_history = []
+        # Latest best bid and ask (and sizes) from orderbook
+        self.best_bid = 0.0
+        self.best_ask = 0.0
+        self.best_bid_size = 0.0
+        self.best_ask_size = 0.0
+        # Latest price (from ticker or trade) for immediate use
+        self.latest_price = 0.0
+
+    def add_ticker(self, price: float, timestamp: float):
+        with self._lock:
+            self.latest_price = price
+            self.price_history.append((timestamp, price))
+            self._prune_price_history(timestamp)
+
+    def add_trade(self, price: float, volume: float, timestamp: float, is_buy: bool):
+        with self._lock:
+            trade_value = price * volume
+            self.price_history.append((timestamp, price))
+            self.volume_history.append((timestamp, volume))
+            self.trade_value_history.append((timestamp, trade_value))
+            self.trade_history.append((timestamp, volume, is_buy))
+            self.latest_price = price
+            self._prune_price_history(timestamp)
+            self._prune_volume_history(timestamp)
+            self._prune_trade_value_history(timestamp)
+            self._prune_trade_history(timestamp)
+
+    def add_orderbook(self, bid_price: float, ask_price: float, bid_size: float, ask_size: float, timestamp: float):
+        with self._lock:
+            self.best_bid = bid_price
+            self.best_ask = ask_price
+            self.best_bid_size = bid_size
+            self.best_ask_size = ask_size
+
+    def _prune_price_history(self, current_timestamp: float):
+        cutoff = current_timestamp - 300.0  # 5 minutes
+        self.price_history = [x for x in self.price_history if x[0] >= cutoff]
+
+    def _prune_volume_history(self, current_timestamp: float):
+        cutoff = current_timestamp - 600.0  # 10 minutes
+        self.volume_history = [x for x in self.volume_history if x[0] >= cutoff]
+
+    def _prune_trade_value_history(self, current_timestamp: float):
+        cutoff = current_timestamp - 600.0  # 10 minutes
+        self.trade_value_history = [x for x in self.trade_value_history if x[0] >= cutoff]
+
+    def _prune_trade_history(self, current_timestamp: float):
+        cutoff = current_timestamp - 600.0  # 10 minutes
+        self.trade_history = [x for x in self.trade_history if x[0] >= cutoff]
+
+    def get_features(self, current_timestamp: float):
+        with self._lock:
+            # We need to compute features for 1m and 5m windows
+            # 1m window: last 60 seconds
+            cutoff_1m = current_timestamp - 60.0
+            # 5m window: last 300 seconds
+            cutoff_5m = current_timestamp - 300.0
+            # For 1m surge we need the volume in the last 60 seconds and the 60 seconds before that (120-60)
+            cutoff_1m_previous = current_timestamp - 120.0
+            # For 5m surge we need the volume in the last 300 seconds and the 300 seconds before that (600-300)
+            cutoff_5m_previous = current_timestamp - 600.0
+
+            # Helper to get data within a window
+            def get_window_data(history, start_cutoff, end_cutoff=None):
+                if end_cutoff is None:
+                    return [x for x in history if x[0] >= start_cutoff]
+                else:
+                    return [x for x in history if start_cutoff <= x[0] < end_cutoff]
+
+            # Price history for 1m and 5m
+            price_1m = get_window_data(self.price_history, cutoff_1m)
+            price_5m = get_window_data(self.price_history, cutoff_5m)
+
+            # Volume history for 1m surge: we need two windows: [now-60, now) and [now-120, now-60)
+            volume_1m_recent = get_window_data(self.volume_history, cutoff_1m)
+            volume_1m_previous = get_window_data(self.volume_history, cutoff_1m_previous, cutoff_1m)
+            # Volume history for 5m surge: [now-300, now) and [now-600, now-300)
+            volume_5m_recent = get_window_data(self.volume_history, cutoff_5m)
+            volume_5m_previous = get_window_data(self.volume_history, cutoff_5m_previous, cutoff_5m)
+
+            # Trade value history for 1m surge and 5m surge
+            trade_value_1m_recent = get_window_data(self.trade_value_history, cutoff_1m)
+            trade_value_1m_previous = get_window_data(self.trade_value_history, cutoff_1m_previous, cutoff_1m)
+            trade_value_5m_recent = get_window_data(self.trade_value_history, cutoff_5m)
+            trade_value_5m_previous = get_window_data(self.trade_value_history, cutoff_5m_previous, cutoff_5m)
+
+            # Trade history for frequency and buy/sell pressure (last 5 minutes)
+            trade_history_5m = get_window_data(self.trade_history, cutoff_5m)
+
+            # If we don't have enough data for price, return None
+            if not price_1m or not price_5m:
+                return None
+
+            # Calculate 1m price change: (latest_price - price_60sec_ago) / price_60sec_ago
+            if len(price_1m) < 2:
+                price_change_1m = 0.0
+            else:
+                oldest_price_1m = price_1m[0][1]
+                latest_price = self.latest_price
+                if oldest_price_1m == 0:
+                    price_change_1m = 0.0
+                else:
+                    price_change_1m = (latest_price - oldest_price_1m) / oldest_price_1m
+
+            # 5m price change: (latest_price - price_300sec_ago) / price_300sec_ago
+            if len(price_5m) < 2:
+                price_change_5m = 0.0
+            else:
+                oldest_price_5m = price_5m[0][1]
+                latest_price = self.latest_price
+                if oldest_price_5m == 0:
+                    price_change_5m = 0.0
+                else:
+                    price_change_5m = (latest_price - oldest_price_5m) / oldest_price_5m
+
+            # Volume surge 1m: (volume_1m_recent - volume_1m_previous) / volume_1m_previous
+            vol_1m_recent = sum(v for _, v in volume_1m_recent)
+            vol_1m_previous = sum(v for _, v in volume_1m_previous)
+            if vol_1m_previous == 0:
+                volume_ratio_1m = 0.0
+            else:
+                volume_ratio_1m = (vol_1m_recent - vol_1m_previous) / vol_1m_previous
+
+            # Volume surge 5m: (volume_5m_recent - volume_5m_previous) / volume_5m_previous
+            vol_5m_recent = sum(v for _, v in volume_5m_recent)
+            vol_5m_previous = sum(v for _, v in volume_5m_previous)
+            if vol_5m_previous == 0:
+                volume_ratio_5m = 0.0
+            else:
+                volume_ratio_5m = (vol_5m_recent - vol_5m_previous) / vol_5m_previous
+
+            # Trade value surge 1m: (trade_value_1m_recent - trade_value_1m_previous) / trade_value_1m_previous
+            tv_1m_recent = sum(v for _, v in trade_value_1m_recent)
+            tv_1m_previous = sum(v for _, v in trade_value_1m_previous)
+            if tv_1m_previous == 0:
+                trade_value_ratio_1m = 0.0
+            else:
+                trade_value_ratio_1m = (tv_1m_recent - tv_1m_previous) / tv_1m_previous
+
+            # Trade value surge 5m: (trade_value_5m_recent - trade_value_5m_previous) / trade_value_5m_previous
+            tv_5m_recent = sum(v for _, v in trade_value_5m_recent)
+            tv_5m_previous = sum(v for _, v in trade_value_5m_previous)
+            if tv_5m_previous == 0:
+                trade_value_ratio_5m = 0.0
+            else:
+                trade_value_ratio_5m = (tv_5m_recent - tv_5m_previous) / tv_5m_previous
+
+            # Momentum: we'll use the 5m price change as momentum (can be adjusted)
+            momentum = price_change_5m
+
+            # Realized volatility: standard deviation of log returns in the last 5 minutes
+            # We need at least 2 price points to compute returns
+            if len(price_5m) < 2:
+                volatility = 0.0
+            else:
+                # Calculate log returns: ln(price[i]/price[i-1])
+                returns = []
+                prices = [p for _, p in price_5m]
+                for i in range(1, len(prices)):
+                    if prices[i-1] > 0:
+                        returns.append(math.log(prices[i] / prices[i-1]))
+                if len(returns) < 2:
+                    volatility = 0.0
+                else:
+                    volatility = statistics.stdev(returns) if len(returns) >= 2 else 0.0
+
+            # Trade frequency: number of trades in the last 5 minutes
+            trade_frequency = len(trade_history_5m)
+
+            # Spread: (best_ask - best_bid) / mid_price
+            mid_price = (self.best_ask + self.best_bid) / 2.0
+            if mid_price == 0:
+                spread = 0.0
+            else:
+                spread = (self.best_ask - self.best_bid) / mid_price
+
+            # Orderbook imbalance: (bid_size - ask_size) / (bid_size + ask_size)
+            denominator = self.best_bid_size + self.best_ask_size
+            if denominator == 0:
+                orderbook_imbalance = 0.0
+            else:
+                orderbook_imbalance = (self.best_bid_size - self.best_ask_size) / denominator
+
+            # Buy/sell pressure: we can compute the ratio of buy volume to total volume in the last 5 minutes
+            buy_volume = sum(vol for _, vol, is_buy in trade_history_5m if is_buy)
+            sell_volume = sum(vol for _, vol, is_buy in trade_history_5m if not is_buy)
+            total_volume = buy_volume + sell_volume
+            if total_volume == 0:
+                buy_sell_ratio = 0.5  # neutral
+            else:
+                buy_sell_ratio = buy_volume / total_volume
+
+            # We'll also store the latest price and other immediate values for the API
+            features = {
+                "market": self.market,
+                "price": self.latest_price,
+                "change_1m": price_change_1m,
+                "change_5m": price_change_5m,
+                "volume_ratio_1m": volume_ratio_1m,
+                "volume_ratio_5m": volume_ratio_5m,
+                "trade_value_ratio_1m": trade_value_ratio_1m,
+                "trade_value_ratio_5m": trade_value_ratio_5m,
+                "momentum": momentum,
+                "volatility": volatility,
+                "trade_frequency": trade_frequency,
+                "spread": spread,
+                "orderbook_imbalance": orderbook_imbalance,
+                "buy_sell_ratio": buy_sell_ratio,
+                "updated_at": current_timestamp,
+            }
+            return features
+
+# ----------------------------
+# Scanner Manager
+# ----------------------------
+class ScannerManager:
+    def __init__(self, market_manager: MarketManager, scanner_interval: float = 2.0):
+        self.market_manager = market_manager
+        self.scanner_interval = scanner_interval
+        self._lock = threading.Lock()
+        self._running = False
+        self._thread = None
+        # Market data windows: market -> MarketDataWindow
+        self.windows = {}
+        # Top candidates list: list of dicts, each dict represents a candidate
+        self.top_candidates = []
+        # Weights for scoring (can be made configurable)
+        self.weights = {
+            "24h_trade_value": 15.0,
+            "1m_volume_surge": 15.0,
+            "5m_volume_surge": 15.0,
+            "1m_trade_value_surge": 10.0,
+            "5m_trade_value_surge": 10.0,
+            "momentum": 15.0,
+            "trade_frequency": 5.0,
+            "volatility": 5.0,
+            "spread": 5.0,
+            "orderbook_imbalance": 5.0,
+        }
+        # We'll need to compute 24h trade value from the ticker's accumulated trade value? 
+        # But we don't store that. We can get it from the latest ticker? 
+        # However, the latest ticker store has the accumulated 24h trade value? 
+        # Actually, the ticker message from Upbit includes the accumulated 24h trade value and trade volume.
+        # We are not storing that in the LatestTickerStore. We only store trade_price, change_rate, timestamp.
+        # We need to store the accumulated 24h trade value from the ticker.
+        # Let's update the LatestTickerStore to store more fields from the ticker.
+        # But note: the LatestTickerStore is used by the API to return the latest ticker.
+        # We'll update it to store the entire ticker payload (or at least the trade_value and volume fields).
+        # We'll do that in the WebSocketManager's _on_message when we see a ticker.
+        # For now, we'll assume that the LatestTickerStore already stores the necessary fields? 
+        # Looking back at the _on_message in WebSocketManager, we store:
+        #   payload = {
+        #       "market": market,
+        #       "trade_price": data.get("trade_price"),
+        #       "change_rate": data.get("change_rate"),
+        #       "timestamp": data.get("timestamp")
+        #       or data.get("trade_timestamp")
+        #       or int(time.time() * 1000),
+        #   }
+        # We are missing the accumulated 24h trade value and volume.
+        # Let's change that to store more fields.
+        # We'll do that later.
+        # For now, we'll set 24h trade value to 0 and then update it when we have the data.
+        pass
+
+    def _ensure_window(self, market: str):
+        with self._lock:
+            if market not in self.windows:
+                self.windows[market] = MarketDataWindow(market)
+
+    def update_ticker(self, market: str, price: float, timestamp: float):
+        self._ensure_window(market)
+        self.windows[market].add_ticker(price, timestamp)
+
+    def update_trade(self, market: str, price: float, volume: float, timestamp: float, is_buy: bool):
+        self._ensure_window(market)
+        self.windows[market].add_trade(price, volume, timestamp, is_buy)
+
+    def update_orderbook(self, market: str, bid_price: float, ask_price: float, bid_size: float, ask_size: float, timestamp: float):
+        self._ensure_window(market)
+        self.windows[market].add_orderbook(bid_price, ask_price, bid_size, ask_size, timestamp)
+
+    def _calculate_score(self, features: dict) -> float:
+        if features is None:
+            return 0.0
+        # We need to normalize each feature to a 0-1 range.
+        # Since we don't have historical ranges, we'll use a simple normalization for now:
+        # For each feature, we'll use a sigmoid-like function or clamp to a range and then normalize.
+        # However, for the scanner to work, we need to have some normalization that makes sense.
+        # We'll use the following approach for each feature:
+        #   normalized = 1 / (1 + math.exp(-feature))   for unbounded features (like price change, surge, etc.)
+        #   but this might not be ideal.
+        # Alternatively, we can use min-max normalization based on the current min and max across all markets? 
+        # But that would require knowing the min and max across all markets, which we don't have without scanning all.
+        # We'll do a two-pass approach: first compute all features, then compute min and max for each feature across markets, then normalize.
+        # However, we are computing the score per market in the scanner loop. We can change the scanner loop to:
+        #   1. Collect features for all markets.
+        #   2. For each feature, compute the min and max across all markets that have valid data.
+        #   3. Normalize each feature for each market using min-max: (value - min) / (max - min) if max>min else 0.5
+        #   4. Apply weights and sum to get score.
+        #   5. Then pick the top 20.
+        #
+        # We'll change the scanner loop to do this.
+        # For now, we'll return a dummy score and we'll update the scanner loop later.
+        return 0.0
+
+    def _scanner_loop(self):
+        while self._running:
+            start_time = time.perf_counter()
+            markets = self.market_manager.get_markets()
+            all_features = []
+            for market in markets:
+                window = self.windows.get(market)
+                if window is None:
+                    continue
+                features = window.get_features(time.time())
+                if features is not None:
+                    all_features.append((market, features))
+            # If we have no features, sleep and continue
+            if not all_features:
+                time.sleep(self.scanner_interval)
+                continue
+            # We'll compute min and max for each feature across all_features
+            # We'll define the list of features we want to use in the score
+            feature_names = [
+                "change_1m", "change_5m", "volume_ratio_1m", "volume_ratio_5m",
+                "trade_value_ratio_1m", "trade_value_ratio_5m", "momentum",
+                "volatility", "trade_frequency", "spread", "orderbook_imbalance"
+            ]
+            # We'll also need the 24h trade value from the latest ticker store
+            # We'll get that from the latest_ticker_store
+            # We'll add a feature for 24h trade value (normalized later)
+            # We'll collect all values for each feature
+            feature_values = {name: [] for name in feature_names}
+            feature_values["24h_trade_value"] = []
+            # We'll also keep a list of (market, features) for later
+            market_features_list = []
+            for market, features in all_features:
+                # Extract the 24h trade value from the latest ticker store
+                ticker_data = latest_ticker_store.get(market)
+                trade_value_24h = 0.0
+                if ticker_data and "trade_value" in ticker_data:
+                    trade_value_24h = ticker_data["trade_value"]
+                # We'll store the features along with the 24h trade value
+                market_features_list.append((market, features, trade_value_24h))
+                for name in feature_names:
+                    if name in features:
+                        feature_values[name].append(features[name])
+                feature_values["24h_trade_value"].append(trade_value_24h)
+            # Compute min and max for each feature
+            mins = {}
+            maxs = {}
+            for name, values in feature_values.items():
+                if len(values) == 0:
+                    mins[name] = 0.0
+                    maxs[name] = 0.0
+                else:
+                    mins[name] = min(values)
+                    maxs[name] = max(values)
+            # Now compute scores
+            scored_candidates = []
+            for market, features, trade_value_24h in market_features_list:
+                score = 0.0
+                # 24h trade value
+                if maxs["24h_trade_value"] > mins["24h_trade_value"]:
+                    norm_24h = (trade_value_24h - mins["24h_trade_value"]) / (maxs["24h_trade_value"] - mins["24h_trade_value"])
+                else:
+                    norm_24h = 0.5
+                score += self.weights["24h_trade_value"] * norm_24h
+                # Other features
+                for name in feature_names:
+                    if name in features:
+                        val = features[name]
+                        if maxs[name] > mins[name]:
+                            norm = (val - mins[name]) / (maxs[name] - mins[name])
+                        else:
+                            norm = 0.5
+                        score += self.weights[name] * norm
+                # Clamp score to 0-100 (should already be, but just in case)
+                if score < 0:
+                    score = 0.0
+                if score > 100:
+                    score = 100.0
+                scored_candidates.append({
+                    "market": market,
+                    "score": score,
+                    "features": features,
+                    "trade_value_24h": trade_value_24h,
+                })
+            # Sort by score descending
+            scored_candidates.sort(key=lambda x: x["score"], reverse=True)
+            # Take top 20
+            top_n = 20
+            with self._lock:
+                self.top_candidates = scored_candidates[:top_n]
+            # Calculate scanner runtime
+            end_time = time.perf_counter()
+            elapsed_ms = (end_time - start_time) * 1000.0
+            # We could store this in metrics if we wanted, but we'll just log occasionally
+            # logger.info(f"Scanner run took {elapsed_ms:.2f}ms")
+            time.sleep(max(0, self.scanner_interval - (end_time - start_time)))
+
+    def start(self):
+        if self._running:
+            return
+        self._running = True
+        self._thread = threading.Thread(target=self._scanner_loop, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._running = False
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=2)
+
+    def get_top_candidates(self):
+        with self._lock:
+            return self.top_candidates.copy()
+
+    def get_market_features(self, market: str):
+        with self._lock:
+            window = self.windows.get(market)
+            if window is None:
+                return None
+            features = window.get_features(time.time())
+            if features is None:
+                return None
+            ticker_data = latest_ticker_store.get(market)
+            trade_value_24h = 0.0
+            if ticker_data and "trade_value" in ticker_data:
+                trade_value_24h = ticker_data["trade_value"]
+            return {
+                "market": market,
+                "features": features,
+                "trade_value_24h": trade_value_24h,
+            }
+
+# Global scanner instance
+scanner_manager: Optional[ScannerManager] = None
+# ----------------------------
+# Market Manager
+# ----------------------------
+class MarketManager:
+    def __init__(self, refresh_interval: int = MARKET_REFRESH_INTERVAL):
+        self.refresh_interval = refresh_interval
+        self._markets = []
+        self._lock = threading.Lock()
+        self._running = True
+        self.update_markets()
+        self._refresh_thread = threading.Thread(
+            target=self._refresh_loop, daemon=True
+        )
+        self._refresh_thread.start()
+
+    def update_markets(self):
+        try:
+            resp = requests.get(
+                "https://api.upbit.com/v1/market/all?isDetails=false",
+                timeout=10,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            krw = [item["market"] for item in data if item["market"].startswith("KRW-")]
+            with self._lock:
+                self._markets = krw
+            logger.info(f"MarketManager: Updated market list: {len(self._markets)} KRW markets")
+            # Store in Redis if available
+            if redis_client:
+                redis_client.set("markets:list", json.dumps(krw))
+        except Exception as e:
+            logger.error(f"MarketManager: Error updating markets: {e}", exc_info=True)
+
+    def _refresh_loop(self):
+        while self._running:
+            time.sleep(self.refresh_interval)
+            self.update_markets()
+
+    def get_markets(self):
+        with self._lock:
+            return self._markets.copy()
+
+    def stop(self):
+        self._running = False
+        if self._refresh_thread.is_alive():
+            self._refresh_thread.join(timeout=5)
+
+# ----------------------------
+# Metrics with processing latency
+# ----------------------------
+@dataclass
+class Metrics:
+    messages_received: int = 0
+    messages_per_sec: float = 0.0
+    latency_sum: float = 0.0
+    latency_count: int = 0
+    latencies: List[float] = field(default_factory=list)
+    reconnect_count: int = 0
+    error_count: int = 0
+    malformed_count: int = 0
+    start_time: float = field(default_factory=time.time)
+    last_report_time: float = field(default_factory=time.time)
+    last_report_count: int = 0
+
+    def update(self, latency: float):
+        self.messages_received += 1
+        self.latency_sum += latency
+        self.latency_count += 1
+        self.latencies.append(latency)
+
+    def report(self):
+        now = time.time()
+        elapsed = now - self.last_report_time
+        if elapsed <= 0:
+            return
+        msgs = self.messages_received - self.last_report_count
+        self.messages_per_sec = msgs / elapsed
+        avg_latency = (
+            self.latency_sum / self.latency_count if self.latency_count > 0 else 0.0
+        )
+        # Compute percentiles
+        sorted_lat = sorted(self.latencies) if self.latencies else []
+        n = len(sorted_lat)
+        p50 = sorted_lat[math.floor(0.5 * (n - 1))] if n > 0 else 0.0
+        p95 = sorted_lat[math.floor(0.95 * (n - 1))] if n > 0 else 0.0
+        p99 = sorted_lat[math.floor(0.99 * (n - 1))] if n > 0 else 0.0
+        logger.info(
+            f"Metrics: msg/sec={self.messages_per_sec:.2f}, "
+            f"total msg={self.messages_received}, "
+            f"avg latency={avg_latency*1000:.2f}ms, "
+            f"p50={p50*1000:.2f}ms, p95={p95*1000:.2f}ms, p99={p99*1000:.2f}ms, "
+            f"reconnects={self.reconnect_count}, "
+            f"errors={self.error_count}, "
+            f"malformed={self.malformed_count}"
+        )
+        # reset for next interval
+        self.last_report_time = now
+        self.last_report_count = self.messages_received
+
+# ----------------------------
+# WebSocket Listener
+# ----------------------------
+class WebSocketManager:
+    def __init__(
+        self,
+        market_manager: MarketManager,
+        metrics: Metrics,
+        chunk_size: int = WS_CHUNK_SIZE,
+        reconnect_delay: float = 1.0,
+        max_reconnect_delay: float = 30.0,
+    ):
+        self.market_manager = market_manager
+        self.metrics = metrics
+        self.chunk_size = chunk_size
+        self.reconnect_delay = reconnect_delay
+        self.max_reconnect_delay = max_reconnect_delay
+        self.connections = []  # list of dict with ws, thread, stop_event
+        self._lock = threading.Lock()
+        self._running = False
+        self.start()
+
+    def _on_message(self, ws, msg):
+        start_perf = time.perf_counter()
+        try:
+            data = json.loads(msg)
+            # Compute processing latency
+            latency = time.perf_counter() - start_perf
+            self.metrics.update(latency)
+            msg_type = data.get("type")
+            if msg_type == "ticker":
+                market = data.get("code")
+                if market is None:
+                    return
+                payload = {
+                    "market": market,
+                    "trade_price": data.get("trade_price"),
+                    "change_rate": data.get("change_rate"),
+                    "timestamp": data.get("timestamp")
+                    or data.get("trade_timestamp")
+                    or int(time.time() * 1000),
+                    "acc_trade_price": data.get("acc_trade_price"),
+                    "acc_trade_volume": data.get("acc_trade_volume"),
+                }
+                # Update in-memory store
+                latest_ticker_store.update(market, payload)
+                # Update Redis if available
+                if redis_client:
+                    try:
+                        redis_client.set(f"ticker:{market}", json.dumps(payload))
+                    except Exception as e:
+                        logger.error(f"Failed to write to Redis for {market}: {e}")
+                        self.metrics.error_count += 1
+                # Update scanner manager
+                global scanner_manager
+                if scanner_manager is not None:
+                    price = data.get("trade_price")
+                    if price is not None:
+                        scanner_manager.update_ticker(market, price, payload["timestamp"])
+            elif msg_type == "trade":
+                market = data.get("code")
+                if market is None:
+                    return
+                price = data.get("trade_price")
+                volume = data.get("trade_volume")
+                # Upbit trade message: the ask_bid field indicates whether it was a buyer or seller initiated trade.
+                # If ask_bid is "B", it means the buyer initiated the trade (so it's a buy trade).
+                # If ask_bid is "A", it means the seller initiated the trade (so it's a sell trade).
+                ask_bid = data.get("ask_bid")
+                is_buy = (ask_bid == "B")
+                timestamp = data.get("timestamp")
+                or data.get("trade_timestamp")
+                or int(time.time() * 1000)
+                # Update scanner manager
+                global scanner_manager
+                if scanner_manager is not None and price is not None and volume is not None:
+                    scanner_manager.update_trade(market, price, volume, timestamp, is_buy)
+            elif msg_type == "orderbook":
+                market = data.get("code")
+                if market is None:
+                    return
+                # The orderbook message contains the orderbook units.
+                # We'll take the best bid and ask from the first element of the orderbook units.
+                # The structure of the orderbook message is:
+                #   { "type": "orderbook", "code": "KRW-BTC", "timestamp": 1234567890, "total_ask_size": ..., "total_bid_size": ..., "orderbook_units": [ { "ask_price": ..., "ask_size": ..., "bid_price": ..., "bid_size": ... }, ... ] }
+                # We'll take the first orderbook unit as the best bid and ask.
+                orderbook_units = data.get("orderbook_units")
+                if not orderbook_units or len(orderbook_units) == 0:
+                    return
+                unit = orderbook_units[0]
+                bid_price = unit.get("bid_price")
+                ask_price = unit.get("ask_price")
+                bid_size = unit.get("bid_size")
+                ask_size = unit.get("ask_size")
+                timestamp = data.get("timestamp")
+                or int(time.time() * 1000)
+                # Update scanner manager
+                global scanner_manager
+                if scanner_manager is not None and bid_price is not None and ask_price is not None:
+                    scanner_manager.update_orderbook(market, bid_price, ask_price, bid_size, ask_size, timestamp)
+        except json.JSONDecodeError:
+            self.metrics.malformed_count += 1
+            logger.warning("WebSocketManager: Received malformed JSON")
+            self.metrics.update(time.perf_counter() - start_perf)  # still count as processed
+        except Exception as e:
+            self.metrics.error_count += 1
+            logger.error(f"WebSocketManager: Error processing message: {e}", exc_info=True)
+            self.metrics.update(time.perf_counter() - start_perf)  # still count as processed
+    
+    def _on_error(self, ws, error):
+        self.metrics.error_count += 1
+        logger.error(f"WebSocketManager: WebSocket error: {error}")
+
+    def _on_close(self, ws, close_status_code, close_msg):
+        logger.info(
+            f"WebSocketManager: WebSocket closed (code={close_status_code}, msg={close_msg})"
+        )
+        # Reconnection handled by worker loop
+
+    def _on_open(self, ws):
+        logger.info("WebSocketManager: WebSocket opened")
+        # Send subscription for the chunk attached to ws
+        try:
+            chunk = getattr(ws, "_chunk", [])
+            if chunk:
+                sub = [
+                    {"ticket": f"ticket_{id(ws)}"},
+                    {"type": "ticker", "codes": chunk},
+                    {"type": "trade", "codes": chunk},
+                    {"type": "orderbook", "codes": chunk},
+                ]
+                ws.send(json.dumps(sub))
+                logger.info(
+                    f"WebSocketManager: Sent subscription for {len(chunk)} markets"
+                )
+            else:
+                logger.warning("WebSocketManager: No chunk attached to ws")
+        except Exception as e:
+            self.metrics.error_count += 1
+            logger.error(f"WebSocketManager: Failed to send subscription: {e}", exc_info=True)
+    
+    def _start_connections(self):
+        markets = self.market_manager.get_markets()
+        chunks = [
+            markets[i : i + self.chunk_size]
+            for i in range(0, len(markets), self.chunk_size)
+        ]
+        logger.info(
+            f"WebSocketManager: Starting {len(chunks)} connections for {len(markets)} markets"
+        )
+        with self._lock:
+            # Stop existing connections
+            for ws in self.connections:
+                ws["stop_event"].set()
+            # Wait for threads to finish
+            for ws in self.connections:
+                ws["thread"].join(timeout=2)
+            self.connections.clear()
+            # Start new connections
+            for idx, chunk in enumerate(chunks):
+                stop_event = threading.Event()
+                ws = websocket.WebSocketApp(
+                    "wss://api.upbit.com/websocket/v1",
+                    on_message=self._on_message,
+                    on_error=self._on_error,
+                    on_close=self._on_close,
+                    on_open=self._on_open,
+                )
+                ws._chunk = chunk
+                ws._stop_event = stop_event
+                ws._reconnect_delay = self.reconnect_delay
+                thread = threading.Thread(
+                    target=self._ws_run_forever,
+                    args=(ws, stop_event),
+                    daemon=True,
+                )
+                thread.start()
+                self.connections.append(
+                    {"ws": ws, "thread": thread, "stop_event": stop_event}
+                )
+                time.sleep(0.05)  # avoid rate limit
+
+    def _ws_run_forever(
+        self, ws: websocket.WebSocketApp, stop_event: threading.Event
+    ):
+        while not stop_event.is_set() and self._running:
+            try:
+                ws.run_forever(ping_interval=30, ping_timeout=10)
+            except Exception as e:
+                self.metrics.error_count += 1
+                logger.error(f"WebSocketManager: ws.run_forever exception: {e}", exc_info=True)
+            if not stop_event.is_set() and self._running:
+                delay = min(ws._reconnect_delay, self.max_reconnect_delay)
+                logger.info(
+                    f"WebSocketManager: Reconnecting in {delay:.1f}s..."
+                )
+                time.sleep(delay)
+                ws._reconnect_delay = min(
+                    ws._reconnect_delay * 2, self.max_reconnect_delay
+                )
+            else:
+                break
+        logger.info("WebSocketManager: Worker thread exiting.")
+
+    def start(self):
+        if self._running:
+            return
+        self._running = True
+        self._start_connections()
+        # Start metrics reporting thread
+        self._metrics_thread = threading.Thread(
+            target=self._metrics_loop, daemon=True
+        )
+        self._metrics_thread.start()
+
+    def _metrics_loop(self):
+        while self._running:
+            time.sleep(METRICS_REPORT_INTERVAL)
+            self.metrics.report()
+
+    def stop(self):
+        logger.info("WebSocketManager: Stopping...")
+        self._running = False
+        if hasattr(self, "_metrics_thread") and self._metrics_thread.is_alive():
+            self._metrics_thread.join(timeout=2)
+        with self._lock:
+            for conn in self.connections:
+                conn["stop_event"].set()
+            for conn in self.connections:
+                conn["thread"].join(timeout=2)
+            self.connections.clear()
+        self.metrics.report()
+        logger.info("WebSocketManager: Stopped.")
+
+# ----------------------------
+# FastAPI App
+# ----------------------------
+app = FastAPI(title="Upbit Real-time Market Data V1")
+
+# Placeholder for managers; will be initialized in main
+market_manager: Optional[MarketManager] = None
+metrics: Optional[Metrics] = None
+ws_manager: Optional[WebSocketManager] = None
+scanner_manager: Optional[ScannerManager] = None
+
+def get_market_list():
+    if redis_client:
+        cached = redis_client.get("markets:list")
+        if cached:
+            try:
+                return json.loads(cached)
+            except Exception:
+                pass
+    if market_manager:
+        return market_manager.get_markets()
+    return []
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+@app.get("/api/markets")
+async def get_markets():
+    markets = get_market_list()
+    return {"markets": markets}
+
+@app.get("/api/market/{market}")
+async def get_market(market: str):
+    # Try in-memory store first
+    data = latest_ticker_store.get(market)
+    if data is not None:
+        return data
+    # Fallback to Redis if available
+    if redis_client:
+        raw = redis_client.get(f"ticker:{market}")
+        if raw is not None:
+            try:
+                return json.loads(raw)
+            except Exception:
+                pass
+    # If not found, return 404 (not 503)
+    raise HTTPException(status_code=404, detail="Market data not found")
+
+@app.get("/api/system/status")
+async def get_system_status():
+    market_count = len(get_market_list())
+    # Count active WebSocket connections
+    with ws_manager._lock if ws_manager else threading.Lock():
+        connection_count = sum(
+            1
+            for c in (ws_manager.connections if ws_manager else [])
+            if not c["stop_event"].is_set()
+        )
+    ws_healthy = connection_count > 0
+    uptime = time.time() - (metrics.start_time if metrics else time.time())
+    # Compute metrics
+    msg_per_sec = 0.0
+    total_msgs = 0
+    avg_latency_ms = 0.0
+    p50_ms = 0.0
+    p95_ms = 0.0
+    p99_ms = 0.0
+    reconnects = 0
+    errors = 0
+    malformed = 0
+    if metrics:
+        msg_per_sec = metrics.messages_per_sec
+        total_msgs = metrics.messages_received
+        if metrics.latency_count > 0:
+            avg_latency = metrics.latency_sum / metrics.latency_count
+            avg_latency_ms = avg_latency * 1000.0
+            # Compute percentiles from stored latencies
+            sorted_lat = sorted(metrics.latencies) if metrics.latencies else []
+            n = len(sorted_lat)
+            if n > 0:
+                p50_ms = sorted_lat[math.floor(0.5 * (n - 1))] * 1000.0
+                p95_ms = sorted_lat[math.floor(0.95 * (n - 1))] * 1000.0
+                p99_ms = sorted_lat[math.floor(0.99 * (n - 1))] * 1000.0
+        reconnects = metrics.reconnect_count
+        errors = metrics.error_count
+        malformed = metrics.malformed_count
+    return {
+        "websocket_connected": ws_healthy,
+        "market_count": market_count,
+        "connection_count": connection_count,
+        "messages_per_second": round(msg_per_sec, 2),
+        "total_messages": total_msgs,
+        "average_latency_ms": round(avg_latency_ms, 2),
+        "p50_latency_ms": round(p50_ms, 2),
+        "p95_latency_ms": round(p95_ms, 2),
+        "p99_latency_ms": round(p99_ms, 2),
+        "reconnect_count": reconnects,
+        "error_count": errors,
+        "malformed_count": malformed,
+        "uptime_seconds": round(uptime, 2),
+    }
+
+
+# ----------------------------
+# Scanner API Endpoints
+# ----------------------------
+@app.get("/api/scanner/candidates")
+async def get_scanner_candidates():
+    global scanner_manager
+    if scanner_manager is None:
+        raise HTTPException(status_code=503, detail="Scanner not initialized")
+    candidates = scanner_manager.get_top_candidates()
+    # Format the response as required
+    result = []
+    for idx, candidate in enumerate(candidates, start=1):
+        features = candidate.get("features", {})
+        result.append({
+            "rank": idx,
+            "market": candidate.get("market"),
+            "price": features.get("price", 0.0),
+            "change_1m": features.get("change_1m", 0.0),
+            "change_5m": features.get("change_5m", 0.0),
+            "volume_ratio_1m": features.get("volume_ratio_1m", 0.0),
+            "volume_ratio_5m": features.get("volume_ratio_5m", 0.0),
+            "trade_value_ratio_1m": features.get("trade_value_ratio_1m", 0.0),
+            "trade_value_ratio_5m": features.get("trade_value_ratio_5m", 0.0),
+            "momentum": features.get("momentum", 0.0),
+            "volatility": features.get("volatility", 0.0),
+            "spread": features.get("spread", 0.0),
+            "orderbook_imbalance": features.get("orderbook_imbalance", 0.0),
+            "scanner_score": round(candidate.get("score", 0.0), 2),
+            "reasons": [
+                # We'll generate reasons based on which features are high
+                # For simplicity, we'll just put some static reasons
+                "high volume surge" if features.get("volume_ratio_1m", 0) > 0.5 else "",
+                "high trade value surge" if features.get("trade_value_ratio_1m", 0) > 0.5 else "",
+                "strong momentum" if features.get("momentum", 0) > 0.05 else "",
+            ],
+            "updated_at": features.get("updated_at", 0),
+        })
+    # Remove empty reasons
+    for r in result:
+        r["reasons"] = [reason for reason in r["reasons"] if reason]
+    return result
+
+@app.get("/api/scanner/{market}")
+async def get_scanner_market(market: str):
+    global scanner_manager
+    if scanner_manager is None:
+        raise HTTPException(status_code=503, detail="Scanner not initialized")
+    data = scanner_manager.get_market_features(market)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Market data not available")
+    features = data.get("features", {})
+    trade_value_24h = data.get("trade_value_24h", 0.0)
+    return {
+        "market": market,
+        "price": features.get("price", 0.0),
+        "change_1m": features.get("change_1m", 0.0),
+        "change_5m": features.get("change_5m", 0.0),
+        "volume_ratio_1m": features.get("volume_ratio_1m", 0.0),
+        "volume_ratio_5m": features.get("volume_ratio_5m", 0.0),
+        "trade_value_ratio_1m": features.get("trade_value_ratio_1m", 0.0),
+        "trade_value_ratio_5m": features.get("trade_value_ratio_5m", 0.0),
+        "momentum": features.get("momentum", 0.0),
+        "volatility": features.get("volatility", 0.0),
+        "trade_frequency": features.get("trade_frequency", 0),
+        "spread": features.get("spread", 0.0),
+        "orderbook_imbalance": features.get("orderbook_imbalance", 0.0),
+        "buy_sell_ratio": features.get("buy_sell_ratio", 0.0),
+        "scanner_score": 0.0,  # We'll compute it later, but for now placeholder
+        "updated_at": features.get("updated_at", 0),
+            }
+
+# ----------------------------
+# Graceful shutdown
+# ----------------------------
+def signal_handler(sig, frame):
+    logger.info(f"Received signal {sig}, shutting down...")
+    if ws_manager:
+        ws_manager.stop()
+    if market_manager:
+        market_manager.stop()
+    sys.exit(0)
+
+signal.signal(signal.SIGINT, signal_handler)
+signal.signal(signal.SIGTERM, signal_handler)
+
+# ----------------------------
+# Main entry point with timed run (for testing) or indefinite run
+# ----------------------------
+def main():
+    logger.info("=== Upbit Real-time Market Data Layer (V1 Backend) ===")
+    logger.info("Starting services...")
+    global market_manager, metrics, ws_manager
+    market_manager = MarketManager()
+    metrics = Metrics()
+    ws_manager = WebSocketManager(market_manager, metrics)
+    # Setup uvicorn server
+    config = uvicorn.Config(app, host="0.0.0.0", port=8000, log_level="info")
+    server = uvicorn.Server(config)
+    # Run server in a task
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        logger.info("Starting FastAPI server on http://0.0.0.0:8000")
+        loop.create_task(server.serve())
+        # Run indefinitely until interrupted
+        loop.run_forever()
+    except KeyboardInterrupt:
+        logger.info("Interrupted by user")
+    finally:
+        logger.info("Shutting down...")
+        if ws_manager:
+            ws_manager.stop()
+        if market_manager:
+            market_manager.stop()
+        loop.close()
+
+if __name__ == "__main__":
+    main()

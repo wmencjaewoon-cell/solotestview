@@ -1,0 +1,137 @@
+2026-09-11 13:16:39,062 WARNING v1_backend Failed to connect to Redis: Error 1 connecting to localhost:6379. Operation not permitted.
+2026-09-11 13:16:39,110 WARNING v1_backend Failed to connect to PostgreSQL: the greenlet library is required to use this function. No module named 'greenlet'
+/Users/umyeong/Desktop/contest/v1_backend_final.py:92: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+  Base = declarative_base()
+2026-09-11 13:16:39,121 INFO v1_backend === Upbit Real-time Market Data Layer (V1 Backend) ===
+2026-09-11 13:16:39,121 INFO v1_backend Starting services...
+2026-09-11 13:16:39,128 ERROR v1_backend MarketManager: Error updating markets: HTTPSConnectionPool(host='api.upbit.com', port=443): Max retries exceeded with url: /v1/market/all?isDetails=false (Caused by NameResolutionError("HTTPSConnection(host='api.upbit.com', port=443): Failed to resolve 'api.upbit.com' ([Errno 8] nodename nor servname provided, or not known)"))
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connection.py", line 204, in _new_conn
+    sock = connection.create_connection(
+        (self._dns_host, self.port),
+    ...<2 lines>...
+        socket_options=self.socket_options,
+    )
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/util/connection.py", line 60, in create_connection
+    for res in socket.getaddrinfo(host, port, family, socket.SOCK_STREAM):
+               ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/socket.py", line 983, in getaddrinfo
+    for res in _socket.getaddrinfo(host, port, family, type, proto, flags):
+               ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+socket.gaierror: [Errno 8] nodename nor servname provided, or not known
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connectionpool.py", line 788, in urlopen
+    response = self._make_request(
+        conn,
+    ...<10 lines>...
+        **response_kw,
+    )
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connectionpool.py", line 488, in _make_request
+    raise new_e
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connectionpool.py", line 464, in _make_request
+    self._validate_conn(conn)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connectionpool.py", line 1106, in _validate_conn
+    conn.connect()
+    ~~~~~~~~~~~~^^
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connection.py", line 759, in connect
+    self.sock = sock = self._new_conn()
+                       ~~~~~~~~~~~~~~^^
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connection.py", line 211, in _new_conn
+    raise NameResolutionError(self.host, self, e) from e
+urllib3.exceptions.NameResolutionError: HTTPSConnection(host='api.upbit.com', port=443): Failed to resolve 'api.upbit.com' ([Errno 8] nodename nor servname provided, or not known)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/requests/adapters.py", line 696, in send
+    resp = conn.urlopen(
+        method=request.method,
+    ...<9 lines>...
+        chunked=chunked,
+    )
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/connectionpool.py", line 842, in urlopen
+    retries = retries.increment(
+        method, url, error=new_e, _pool=self, _stacktrace=sys.exc_info()[2]
+    )
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/urllib3/util/retry.py", line 543, in increment
+    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+urllib3.exceptions.MaxRetryError: HTTPSConnectionPool(host='api.upbit.com', port=443): Max retries exceeded with url: /v1/market/all?isDetails=false (Caused by NameResolutionError("HTTPSConnection(host='api.upbit.com', port=443): Failed to resolve 'api.upbit.com' ([Errno 8] nodename nor servname provided, or not known)"))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/v1_backend_final.py", line 133, in update_markets
+    resp = requests.get(
+        "https://api.upbit.com/v1/market/all?isDetails=false",
+        timeout=10,
+    )
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/requests/api.py", line 87, in get
+    return request("get", url, params=params, **kwargs)
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/requests/api.py", line 71, in request
+    return session.request(method=method, url=url, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/requests/sessions.py", line 651, in request
+    resp = self.send(prep, **send_kwargs)
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/requests/sessions.py", line 784, in send
+    r = adapter.send(request, **kwargs)
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/requests/adapters.py", line 729, in send
+    raise ConnectionError(e, request=request)
+requests.exceptions.ConnectionError: HTTPSConnectionPool(host='api.upbit.com', port=443): Max retries exceeded with url: /v1/market/all?isDetails=false (Caused by NameResolutionError("HTTPSConnection(host='api.upbit.com', port=443): Failed to resolve 'api.upbit.com' ([Errno 8] nodename nor servname provided, or not known)"))
+2026-09-11 13:16:39,131 INFO v1_backend WebSocketManager: Starting 0 connections for 0 markets
+2026-09-11 13:16:39,131 INFO v1_backend Starting FastAPI server on http://0.0.0.0:8000
+INFO:     Started server process [90665]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+ERROR:    [Errno 1] error while attempting to bind on address ('0.0.0.0', 8000): [errno 1] operation not permitted
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+2026-09-11 13:16:39,147 INFO v1_backend Shutting down...
+2026-09-11 13:16:39,147 INFO v1_backend WebSocketManager: Stopping...
+2026-09-11 13:16:41,150 INFO v1_backend Metrics: msg/sec=0.00, total msg=0, avg latency=0.00ms, p50=0.00ms, p95=0.00ms, p99=0.00ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:16:41,151 INFO v1_backend WebSocketManager: Stopped.
+<sys>:0: RuntimeWarning: coroutine 'connect' was never awaited
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback
+2026-09-11 13:16:46,194 ERROR asyncio Task exception was never retrieved
+future: <Task finished name='Task-1' coro=<Server.serve() done, defined at /Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/server.py:79> exception=SystemExit(3)>
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/server.py", line 173, in startup
+    server = await loop.create_server(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+    )
+    ^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/base_events.py", line 1627, in create_server
+    raise OSError(err.errno, msg) from None
+PermissionError: [Errno 1] error while attempting to bind on address ('0.0.0.0', 8000): [errno 1] operation not permitted
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/v1_backend_final.py", line 544, in <module>
+    main()
+    ~~~~^^
+  File "/Users/umyeong/Desktop/contest/v1_backend_final.py", line 532, in main
+    loop.run_forever()
+    ~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/base_events.py", line 677, in run_forever
+    self._run_once()
+    ~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/base_events.py", line 2046, in _run_once
+    handle._run()
+    ~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/events.py", line 94, in _run
+    self._context.run(self._callback, *self._args)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/server.py", line 81, in serve
+    await self._serve(sockets)
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/server.py", line 96, in _serve
+    await self.startup(sockets=sockets)
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/server.py", line 183, in startup
+    sys.exit(STARTUP_FAILURE)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^
+SystemExit: 3

@@ -1,0 +1,59 @@
+2026-09-11 14:07:11,742 ERROR v1_backend Failed to connect to Redis: Error 61 connecting to localhost:6379. Connection refused.
+2026-09-11 14:07:11,795 ERROR v1_backend Failed to connect to PostgreSQL: the greenlet library is required to use this function. No module named 'greenlet'
+/Users/umyeong/Desktop/contest/v1_backend_timed.py:91: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+  Base = declarative_base()
+2026-09-11 14:07:11,807 INFO v1_backend === Upbit Real-time Market Data Layer (V1 Backend) ===
+2026-09-11 14:07:11,807 INFO v1_backend Starting services...
+2026-09-11 14:07:11,889 INFO v1_backend MarketManager: Updated market list: 288 KRW markets
+2026-09-11 14:07:11,889 INFO v1_backend WebSocketManager: Starting 3 connections for 288 markets
+2026-09-11 14:07:11,948 INFO websocket Websocket connected
+2026-09-11 14:07:11,948 INFO v1_backend WebSocketManager: WebSocket opened
+2026-09-11 14:07:11,949 INFO v1_backend WebSocketManager: Sent subscription for 100 markets
+2026-09-11 14:07:12,003 INFO websocket Websocket connected
+2026-09-11 14:07:12,003 INFO v1_backend WebSocketManager: WebSocket opened
+2026-09-11 14:07:12,003 INFO v1_backend WebSocketManager: Sent subscription for 100 markets
+2026-09-11 14:07:12,052 INFO websocket Websocket connected
+2026-09-11 14:07:12,052 INFO v1_backend WebSocketManager: WebSocket opened
+2026-09-11 14:07:12,053 INFO v1_backend WebSocketManager: Sent subscription for 88 markets
+2026-09-11 14:07:12,053 INFO v1_backend Starting FastAPI server on http://0.0.0.0:8000
+INFO:     Started server process [98321]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-09-11 14:07:22,054 INFO v1_backend Metrics: msg/sec=60.60, total msg=616, avg latency=55499.94ms, reconnects=0, errors=0, malformed=0
+2026-09-11 14:07:32,060 INFO v1_backend Metrics: msg/sec=29.08, total msg=907, avg latency=37706.64ms, reconnects=0, errors=0, malformed=0
+2026-09-11 14:07:42,062 INFO v1_backend Metrics: msg/sec=24.10, total msg=1148, avg latency=29798.62ms, reconnects=0, errors=0, malformed=0
+2026-09-11 14:07:42,081 INFO v1_backend Shutting down...
+2026-09-11 14:07:42,081 INFO v1_backend WebSocketManager: Stopping...
+2026-09-11 14:07:50,097 INFO v1_backend Metrics: msg/sec=25.39, total msg=1352, avg latency=25308.73ms, reconnects=0, errors=0, malformed=0
+2026-09-11 14:07:50,097 INFO v1_backend WebSocketManager: Stopped.
+2026-09-11 14:07:52,065 INFO v1_backend Metrics: msg/sec=26.93, total msg=1405, avg latency=24355.39ms, reconnects=0, errors=0, malformed=0
+<sys>:0: RuntimeWarning: coroutine 'connect' was never awaited
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback
+2026-09-11 14:07:55,153 ERROR asyncio Task was destroyed but it is pending!
+task: <Task pending name='Task-1' coro=<Server.serve() done, defined at /Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/server.py:79> wait_for=<Future pending cb=[Task.task_wakeup()]>>
+ERROR:    Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/queues.py", line 186, in get
+    await getter
+GeneratorExit
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/starlette/routing.py", line 655, in lifespan
+    await receive()
+  File "/Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/lifespan/on.py", line 137, in receive
+    return await self.receive_queue.get()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/queues.py", line 188, in get
+    getter.cancel()  # Just in case getter is not done yet.
+    ~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/base_events.py", line 827, in call_soon
+    self._check_closed()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/base_events.py", line 550, in _check_closed
+    raise RuntimeError('Event loop is closed')
+RuntimeError: Event loop is closed
+
+2026-09-11 14:07:55,156 ERROR asyncio Task was destroyed but it is pending!
+task: <Task pending name='Task-3' coro=<LifespanOn.main() done, defined at /Users/umyeong/Desktop/contest/venv/lib/python3.14/site-packages/uvicorn/lifespan/on.py:78> wait_for=<Future cancelled>>

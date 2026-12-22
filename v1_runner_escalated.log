@@ -1,0 +1,57 @@
+2026-09-11 13:30:45,217 WARNING v1_runner Failed to connect to Redis: Error 61 connecting to localhost:6379. Connection refused.
+2026-09-11 13:30:45,270 WARNING v1_runner Failed to connect to PostgreSQL: the greenlet library is required to use this function. No module named 'greenlet'
+/Users/umyeong/Desktop/contest/v1_runner.py:89: MovedIn20Warning: The ``declarative_base()`` function is now available as sqlalchemy.orm.declarative_base(). (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+  Base = declarative_base()
+2026-09-11 13:30:45,271 INFO v1_runner === Upbit Real-time Market Data Layer (V1 Runner) ===
+2026-09-11 13:30:45,271 INFO v1_runner Starting services...
+2026-09-11 13:30:45,364 INFO v1_runner MarketManager: Updated market list: 288 KRW markets
+2026-09-11 13:30:45,367 INFO v1_runner WebSocketManager: Starting 3 connections for 288 markets
+2026-09-11 13:30:45,438 INFO websocket Websocket connected
+2026-09-11 13:30:45,439 INFO v1_runner WebSocketManager: WebSocket opened
+2026-09-11 13:30:45,439 INFO v1_runner WebSocketManager: Sent subscription for 100 markets
+2026-09-11 13:30:45,488 INFO websocket Websocket connected
+2026-09-11 13:30:45,488 INFO v1_runner WebSocketManager: WebSocket opened
+2026-09-11 13:30:45,489 INFO v1_runner WebSocketManager: Sent subscription for 100 markets
+2026-09-11 13:30:45,538 INFO v1_runner Running for 300 seconds...
+2026-09-11 13:30:45,538 INFO websocket Websocket connected
+2026-09-11 13:30:45,538 INFO v1_runner WebSocketManager: WebSocket opened
+2026-09-11 13:30:45,539 INFO v1_runner WebSocketManager: Sent subscription for 88 markets
+2026-09-11 13:30:55,538 INFO v1_runner Metrics: msg/sec=60.17, total msg=612, avg latency=0.03ms, p50=0.02ms, p95=0.09ms, p99=0.13ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:31:05,544 INFO v1_runner Metrics: msg/sec=35.48, total msg=967, avg latency=0.04ms, p50=0.03ms, p95=0.09ms, p99=0.13ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:31:15,547 INFO v1_runner Metrics: msg/sec=33.99, total msg=1307, avg latency=0.04ms, p50=0.04ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:31:25,551 INFO v1_runner Metrics: msg/sec=37.18, total msg=1679, avg latency=0.05ms, p50=0.04ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:31:35,555 INFO v1_runner Metrics: msg/sec=31.19, total msg=1991, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:31:45,560 INFO v1_runner Metrics: msg/sec=31.88, total msg=2310, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:31:55,564 INFO v1_runner Metrics: msg/sec=31.99, total msg=2630, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:32:05,568 INFO v1_runner Metrics: msg/sec=36.29, total msg=2993, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:32:15,575 INFO v1_runner Metrics: msg/sec=36.87, total msg=3362, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:32:25,581 INFO v1_runner Metrics: msg/sec=29.28, total msg=3655, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:32:35,587 INFO v1_runner Metrics: msg/sec=32.18, total msg=3977, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:32:45,593 INFO v1_runner Metrics: msg/sec=33.28, total msg=4310, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:32:55,598 INFO v1_runner Metrics: msg/sec=33.78, total msg=4648, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:33:05,602 INFO v1_runner Metrics: msg/sec=39.18, total msg=5040, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:33:15,609 INFO v1_runner Metrics: msg/sec=33.58, total msg=5376, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:33:25,614 INFO v1_runner Metrics: msg/sec=31.09, total msg=5687, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:33:35,620 INFO v1_runner Metrics: msg/sec=30.78, total msg=5995, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:33:45,626 INFO v1_runner Metrics: msg/sec=29.68, total msg=6292, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:33:55,632 INFO v1_runner Metrics: msg/sec=23.19, total msg=6524, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:34:05,635 INFO v1_runner Metrics: msg/sec=34.79, total msg=6872, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:34:15,641 INFO v1_runner Metrics: msg/sec=31.58, total msg=7188, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:34:25,648 INFO v1_runner Metrics: msg/sec=33.47, total msg=7523, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:34:35,653 INFO v1_runner Metrics: msg/sec=34.69, total msg=7870, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:34:45,660 INFO v1_runner Metrics: msg/sec=38.28, total msg=8253, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:34:55,667 INFO v1_runner Metrics: msg/sec=35.47, total msg=8608, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:05,674 INFO v1_runner Metrics: msg/sec=29.18, total msg=8900, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:15,677 INFO v1_runner Metrics: msg/sec=29.89, total msg=9199, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:25,686 INFO v1_runner Metrics: msg/sec=25.58, total msg=9456, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.15ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:35,692 INFO v1_runner Metrics: msg/sec=25.68, total msg=9713, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:45,456 INFO v1_runner MarketManager: Updated market list: 288 KRW markets
+2026-09-11 13:35:45,538 INFO v1_runner Shutting down...
+2026-09-11 13:35:45,539 INFO v1_runner WebSocketManager: Stopping...
+2026-09-11 13:35:45,701 INFO v1_runner Metrics: msg/sec=32.97, total msg=10043, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:51,715 INFO v1_runner Metrics: msg/sec=29.26, total msg=10219, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+2026-09-11 13:35:51,715 INFO v1_runner WebSocketManager: Stopped.
+2026-09-11 13:35:56,720 INFO v1_runner Final metrics:
+2026-09-11 13:35:56,722 INFO v1_runner Metrics: msg/sec=22.56, total msg=10332, avg latency=0.05ms, p50=0.05ms, p95=0.10ms, p99=0.14ms, reconnects=0, errors=0, malformed=0
+<sys>:0: RuntimeWarning: coroutine 'connect' was never awaited
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback

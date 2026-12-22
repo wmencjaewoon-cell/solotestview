@@ -1,0 +1,289 @@
+{
+  "source": "Actual Upbit WebSocket baseline capture",
+  "ticker": {
+    "type": "ticker",
+    "code": "KRW-BTC",
+    "opening_price": 105404000.0,
+    "high_price": 106879000.0,
+    "low_price": 105181000.0,
+    "trade_price": 106620000.0,
+    "prev_closing_price": 105396000.0,
+    "acc_trade_price": 32766453467.49814,
+    "change": "RISE",
+    "change_price": 1224000.0,
+    "signed_change_price": 1224000.0,
+    "change_rate": 0.011613344,
+    "signed_change_rate": 0.011613344,
+    "ask_bid": "BID",
+    "trade_volume": 0.00056146,
+    "acc_trade_volume": 308.23116469,
+    "trade_date": "20260918",
+    "trade_time": "063247",
+    "trade_timestamp": 1789713167136,
+    "acc_ask_volume": 133.13496483,
+    "acc_bid_volume": 175.09619986,
+    "highest_52_week_price": 179869000.0,
+    "highest_52_week_date": "2025-10-09",
+    "lowest_52_week_price": 88342000.0,
+    "lowest_52_week_date": "2026-08-14",
+    "market_state": "ACTIVE",
+    "is_trading_suspended": false,
+    "delisting_date": null,
+    "market_warning": "NONE",
+    "timestamp": 1789713167463,
+    "acc_trade_price_24h": 76785818168.80984,
+    "acc_trade_volume_24h": 725.03178553,
+    "stream_type": "REALTIME"
+  },
+  "BID": {
+    "type": "trade",
+    "code": "KRW-GEOD",
+    "timestamp": 1789713167678,
+    "trade_date": "2026-09-18",
+    "trade_time": "06:32:47",
+    "trade_timestamp": 1789713167641,
+    "trade_price": 426.0,
+    "trade_volume": 23.52941176,
+    "ask_bid": "BID",
+    "prev_closing_price": 325.0,
+    "change": "RISE",
+    "change_price": 101.0,
+    "sequential_id": 17897131676410000,
+    "best_ask_price": 426,
+    "best_ask_size": 37375.43771051,
+    "best_bid_price": 425,
+    "best_bid_size": 11536.36276271,
+    "stream_type": "REALTIME"
+  },
+  "ASK": {
+    "type": "trade",
+    "code": "KRW-CARV",
+    "timestamp": 1789713066682,
+    "trade_date": "2026-09-18",
+    "trade_time": "06:31:06",
+    "trade_timestamp": 1789713066637,
+    "trade_price": 49.5,
+    "trade_volume": 466.04256083,
+    "ask_bid": "ASK",
+    "prev_closing_price": 48.4,
+    "change": "RISE",
+    "change_price": 1.1,
+    "sequential_id": 17897130666370000,
+    "best_ask_price": 49.6,
+    "best_ask_size": 3453.84375,
+    "best_bid_price": 49.5,
+    "best_bid_size": 143446.00289447,
+    "stream_type": "SNAPSHOT"
+  },
+  "btc_trade": {
+    "type": "trade",
+    "code": "KRW-BTC",
+    "timestamp": 1789713167187,
+    "trade_date": "2026-09-18",
+    "trade_time": "06:32:47",
+    "trade_timestamp": 1789713167136,
+    "trade_price": 106620000.0,
+    "trade_volume": 0.00056146,
+    "ask_bid": "BID",
+    "prev_closing_price": 105396000.0,
+    "change": "RISE",
+    "change_price": 1224000.0,
+    "sequential_id": 17897131671360000,
+    "best_ask_price": 106620000,
+    "best_ask_size": 0.13511355,
+    "best_bid_price": 106607000,
+    "best_bid_size": 0.08764111,
+    "stream_type": "REALTIME"
+  },
+  "orderbook": {
+    "type": "orderbook",
+    "code": "KRW-BTC",
+    "timestamp": 1789713168166,
+    "total_ask_size": 7.95071075,
+    "total_bid_size": 1.28593599,
+    "orderbook_units": [
+      {
+        "ask_price": 106620000.0,
+        "bid_price": 106607000.0,
+        "ask_size": 0.13511355,
+        "bid_size": 0.08764111
+      },
+      {
+        "ask_price": 106635000.0,
+        "bid_price": 106606000.0,
+        "ask_size": 1.17059278,
+        "bid_size": 0.00747612
+      },
+      {
+        "ask_price": 106637000.0,
+        "bid_price": 106605000.0,
+        "ask_size": 0.03252426,
+        "bid_size": 0.11615677
+      },
+      {
+        "ask_price": 106650000.0,
+        "bid_price": 106600000.0,
+        "ask_size": 0.00093764,
+        "bid_size": 0.02935856
+      },
+      {
+        "ask_price": 106661000.0,
+        "bid_price": 106599000.0,
+        "ask_size": 0.00203414,
+        "bid_size": 0.00294819
+      },
+      {
+        "ask_price": 106662000.0,
+        "bid_price": 106598000.0,
+        "ask_size": 0.00565674,
+        "bid_size": 0.04273545
+      },
+      {
+        "ask_price": 106663000.0,
+        "bid_price": 106596000.0,
+        "ask_size": 4.25690336,
+        "bid_size": 0.00246909
+      },
+      {
+        "ask_price": 106668000.0,
+        "bid_price": 106595000.0,
+        "ask_size": 0.05012,
+        "bid_size": 0.35471057
+      },
+      {
+        "ask_price": 106669000.0,
+        "bid_price": 106593000.0,
+        "ask_size": 0.06297868,
+        "bid_size": 0.01042265
+      },
+      {
+        "ask_price": 106671000.0,
+        "bid_price": 106590000.0,
+        "ask_size": 0.0937462,
+        "bid_size": 0.0092081
+      },
+      {
+        "ask_price": 106672000.0,
+        "bid_price": 106586000.0,
+        "ask_size": 0.01874906,
+        "bid_size": 0.02176785
+      },
+      {
+        "ask_price": 106673000.0,
+        "bid_price": 106584000.0,
+        "ask_size": 0.1114262,
+        "bid_size": 0.00241137
+      },
+      {
+        "ask_price": 106674000.0,
+        "bid_price": 106580000.0,
+        "ask_size": 0.06241135,
+        "bid_size": 0.00333967
+      },
+      {
+        "ask_price": 106676000.0,
+        "bid_price": 106579000.0,
+        "ask_size": 0.06386718,
+        "bid_size": 0.3584556
+      },
+      {
+        "ask_price": 106678000.0,
+        "bid_price": 106578000.0,
+        "ask_size": 0.1189747,
+        "bid_size": 0.00991117
+      },
+      {
+        "ask_price": 106679000.0,
+        "bid_price": 106577000.0,
+        "ask_size": 0.13125,
+        "bid_size": 5.629e-05
+      },
+      {
+        "ask_price": 106680000.0,
+        "bid_price": 106576000.0,
+        "ask_size": 0.1050323,
+        "bid_size": 0.00938297
+      },
+      {
+        "ask_price": 106681000.0,
+        "bid_price": 106575000.0,
+        "ask_size": 0.24534546,
+        "bid_size": 0.00945306
+      },
+      {
+        "ask_price": 106682000.0,
+        "bid_price": 106570000.0,
+        "ask_size": 0.11784143,
+        "bid_size": 0.00084013
+      },
+      {
+        "ask_price": 106683000.0,
+        "bid_price": 106569000.0,
+        "ask_size": 0.04991,
+        "bid_size": 0.00187633
+      },
+      {
+        "ask_price": 106684000.0,
+        "bid_price": 106567000.0,
+        "ask_size": 0.21105661,
+        "bid_size": 0.0003
+      },
+      {
+        "ask_price": 106692000.0,
+        "bid_price": 106565000.0,
+        "ask_size": 5.624e-05,
+        "bid_size": 0.01073045
+      },
+      {
+        "ask_price": 106696000.0,
+        "bid_price": 106564000.0,
+        "ask_size": 0.09044,
+        "bid_size": 4.696e-05
+      },
+      {
+        "ask_price": 106697000.0,
+        "bid_price": 106560000.0,
+        "ask_size": 0.19341,
+        "bid_size": 0.00949692
+      },
+      {
+        "ask_price": 106705000.0,
+        "bid_price": 106556000.0,
+        "ask_size": 0.0131,
+        "bid_size": 0.16497395
+      },
+      {
+        "ask_price": 106708000.0,
+        "bid_price": 106554000.0,
+        "ask_size": 0.08897,
+        "bid_size": 5.63e-05
+      },
+      {
+        "ask_price": 106709000.0,
+        "bid_price": 106553000.0,
+        "ask_size": 0.35163867,
+        "bid_size": 0.00952741
+      },
+      {
+        "ask_price": 106710000.0,
+        "bid_price": 106550000.0,
+        "ask_size": 0.03984659,
+        "bid_size": 0.00584883
+      },
+      {
+        "ask_price": 106713000.0,
+        "bid_price": 106547000.0,
+        "ask_size": 0.00042484,
+        "bid_size": 0.00230693
+      },
+      {
+        "ask_price": 106715000.0,
+        "bid_price": 106546000.0,
+        "ask_size": 0.12635277,
+        "bid_size": 0.00202719
+      }
+    ],
+    "stream_type": "REALTIME",
+    "level": 0
+  }
+}
